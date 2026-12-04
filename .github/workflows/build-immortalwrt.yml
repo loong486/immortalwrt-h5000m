@@ -83,9 +83,9 @@ jobs:
         path: |
           /workdir/openwrt/dl
           /workdir/openwrt/.ccache
-        key: openwrt-25.12-cache-${{ hashFiles('config/h5000m.config', 'scripts/diy-part1.sh', 'scripts/diy-part2.sh', 'patches/**') }}
+        key: openwrt-25.12-v2-cache-${{ hashFiles('config/h5000m.config', 'scripts/diy-part1.sh', 'scripts/diy-part2.sh', 'patches/**') }}
         restore-keys: |
-          openwrt-25.12-cache-
+          openwrt-25.12-v2-cache-
 
     - name: Load Custom Feeds (DIY Part 1)
       run: |
@@ -111,8 +111,8 @@ jobs:
       run: |
         cd openwrt
         make download -j$(nproc)
-        find dl -size -1024c -exec ls -l {} \;
-        find dl -size -1024c -exec rm -f {} \;
+        find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \;
+        find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
     - name: Compile Firmware
       id: compile
@@ -170,7 +170,7 @@ jobs:
         echo "  - \`luci-app-adguardhome\` + \`adguardhome\` (AdGuard Home 全网广告与追踪拦截 DNS 服务)" >> release.txt
         echo "  - \`luci-app-vlmcsd\` + \`vlmcsd\` (局域网 KMS 自动激活服务器 \`:1688\`)" >> release.txt
         echo "  - \`luci-app-upnp\` (MiniUPnPd nftables 端口映射)" >> release.txt
-        echo "  - 内置优化：TCP BBR (\`kmod-tcp-bbr\`) + 4 核 Packet Steering + xHCI USB 3.0 降噪补丁 + Wi-Fi 7 \`sae-mixed\` + AGH 内存软上限 (\`150MiB\`)" >> release.txt
+        echo "  - 内置优化：TCP BBR (\`kmod-tcp-bbr\`) + 4 核 Packet Steering + xHCI USB 3.0 降噪补丁 + Wi-Fi 7 \`sae-mixed\` + Dnsmasq 1000 并发队列 + PassWall AnyTLS \`min_idle_session=1\` + AGH 150MiB 内存锁/乐观缓存/免写盘日志" >> release.txt
         echo "- **Default Access**: LAN IP \`192.168.88.1\` | Root 密码 \`root\` | Wi-Fi 密码 \`198198ko\`" >> release.txt
         echo "status=success" >> $GITHUB_OUTPUT
 

@@ -6,7 +6,7 @@
 
 # ── User-configurable version ───────────────────────────────────
 # Change this single variable to upgrade sing-box in future builds
-SING_BOX_VERSION="1.14.6"
+SING_BOX_VERSION="1.14.7"
 # ────────────────────────────────────────────────────────────────
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -143,7 +143,7 @@ if [ -x /etc/init.d/sms_forwarder ]; then
     /etc/init.d/sms_forwarder disable >/dev/null 2>&1 || true
 fi
 
-# 6. AdGuardHome memory guard (GOGC=50, GOMEMLIMIT=150MiB) & remove default 20 QPS LAN ratelimit
+# 6. AdGuardHome memory guard (GOGC=50, GOMEMLIMIT=150MiB), cache/flash tuning & remove default 20 QPS LAN ratelimit
 if [ -f /etc/config/adguardhome ]; then
     agh_gc=$(uci -q get adguardhome.config.gc)
     agh_mem=$(uci -q get adguardhome.config.memlimit)
@@ -156,7 +156,32 @@ if [ -f /etc/config/adguardhome ]; then
     uci -q commit adguardhome
 fi
 if [ -f /etc/adguardhome/adguardhome.yaml ]; then
-    sed -i 's/^  ratelimit: 20$/  ratelimit: 0/' /etc/adguardhome/adguardhome.yaml
+    awk '
+        /^[a-zA-Z0-9_]+:/ {
+            if ($0 ~ /^dns:/) sec="dns";
+            else if ($0 ~ /^querylog:/) sec="querylog";
+            else sec="";
+        }
+        sec=="dns" && /^  ratelimit: 20$/ { $0="  ratelimit: 0" }
+        sec=="dns" && /^  cache_size: 0$/ { $0="  cache_size: 4194304" }
+        sec=="dns" && /^  cache_enabled: false$/ { $0="  cache_enabled: true" }
+        sec=="dns" && /^  cache_ttl_min: 0$/ { $0="  cache_ttl_min: 30" }
+        sec=="dns" && /^  cache_ttl_max: 0$/ { $0="  cache_ttl_max: 60" }
+        sec=="dns" && /^  cache_optimistic: false$/ { $0="  cache_optimistic: true" }
+        sec=="querylog" && /^  file_enabled: true$/ { $0="  file_enabled: false" }
+        { print }
+    ' /etc/adguardhome/adguardhome.yaml > "/tmp/agh_yaml.$$" && \
+        cat "/tmp/agh_yaml.$$" > /etc/adguardhome/adguardhome.yaml
+    rm -f "/tmp/agh_yaml.$$"
+fi
+
+# 7. Raise Dnsmasq concurrent forward queue from 150 to 1000 (prevents 15s DNS timeout avalanche under AGH/MosDNS bursts)
+if [ -f /etc/config/dhcp ]; then
+    cur_fwd_max=$(uci -q get dhcp.@dnsmasq[0].dnsforwardmax)
+    if [ -z "$cur_fwd_max" ] || [ "$cur_fwd_max" -lt 1000 ] 2>/dev/null; then
+        uci -q set dhcp.@dnsmasq[0].dnsforwardmax='1000'
+        uci -q commit dhcp
+    fi
 fi
 exit 0
 EOF
@@ -943,6 +968,36 @@ rm -rf feeds/packages/net/mosdns package/feeds/packages/mosdns
 rm -rf feeds/luci/applications/luci-app-mosdns package/feeds/luci/luci-app-mosdns
 ./scripts/feeds install -a -f -p mosdns
 [ -f package/feeds/mosdns/mosdns/Makefile ] && [ -f package/feeds/mosdns/geo2txt/Makefile ] && [ -f package/feeds/mosdns/luci-app-mosdns/Makefile ] || exit 1
+
+# 6.6 Patch PassWall sing-box AnyTLS min_idle_session (5 -> 1 to prevent burst idle connections triggering carrier/GFW drops)
+PASSWALL_SB_LUA="feeds/luci/applications/luci-app-passwall/luasrc/passwall/util_sing-box.lua"
+if [ -f "${PASSWALL_SB_LUA}" ]; then
+    echo "Patching PassWall AnyTLS min_idle_session in ${PASSWALL_SB_LUA}..."
+    python3 - "${PASSWALL_SB_LUA}" << 'EOPY' || exit 1
+import sys
+
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8", newline="") as f:
+    text = f.read()
+
+old = (
+    '\t\tif node.protocol == "anytls" then\n'
+    '\t\t\tprotocol_table = {\n'
+    '\t\t\t\tpassword = (node.password and node.password ~= "") and node.password or "",\n'
+    '\t\t\t\tidle_session_check_interval = "30s",\n'
+    '\t\t\t\tidle_session_timeout = "30s",\n'
+    '\t\t\t\tmin_idle_session = 5,'
+)
+new = old.replace('\t\t\t\tmin_idle_session = 5,', '\t\t\t\tmin_idle_session = 1,', 1)
+assert text.count(old) == 1, f"Expected exact 1 AnyTLS min_idle_session block in {path}, found {text.count(old)}"
+text = text.replace(old, new, 1)
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write(text)
+EOPY
+else
+    echo "Error: PassWall util_sing-box.lua not found at ${PASSWALL_SB_LUA}" >&2
+    exit 1
+fi
 
 # 7. Clean up removed plugins (honk, daede, momo, mt5700m, openlist) to prevent leftover builds
 rm -rf package/honk package/luci-app-honk package/luci-lib-daeuniverse

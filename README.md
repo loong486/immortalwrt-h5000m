@@ -93,7 +93,7 @@
 | **短信自动转发** | `luci-app-smsforward` / `smsforward` | snowflakexuehui | [snowflakexuehui/luci-app-smsforward](https://github.com/snowflakexuehui/luci-app-smsforward) | 独立 C 语言多通道短信监听与自动推送转发插件 |
 | **网络代理** | `luci-app-passwall` | Openwrt-Passwall | [Openwrt-Passwall/openwrt-passwall](https://github.com/Openwrt-Passwall/openwrt-passwall) | 基于 nftables 的全功能透明分流代理 |
 | **DNS 分流** | `luci-app-mosdns` / `mosdns` | sbwml / IrineSistiana | [sbwml/luci-app-mosdns](https://github.com/sbwml/luci-app-mosdns) | MosDNS v5 无污染国内外 DNS 分流与广告过滤 |
-| **代理内核** | `xray-core` / `sing-box` (v1.14.6) | XTLS / SagerNet | [XTLS/Xray-core](https://github.com/XTLS/Xray-core) • [SagerNet/sing-box](https://github.com/SagerNet/sing-box) | 双核心现代全协议代理引擎 |
+| **代理内核** | `xray-core` / `sing-box` (v1.14.7) | XTLS / SagerNet | [XTLS/Xray-core](https://github.com/XTLS/Xray-core) • [SagerNet/sing-box](https://github.com/SagerNet/sing-box) | 双核心现代全协议代理引擎 |
 | **DNS 广告拦截** | `luci-app-adguardhome` / `adguardhome` | AdguardTeam / ImmortalWrt | [AdguardTeam/AdGuardHome](https://github.com/AdguardTeam/AdGuardHome) | 全网 DNS 广告与追踪器过滤拦截服务 |
 | **KMS 服务** | `luci-app-vlmcsd` / `vlmcsd` | Wind4 / ImmortalWrt | [Wind4/vlmcsd](https://github.com/Wind4/vlmcsd) | 局域网 Windows / Office KMS 自动激活服务 (`:1688`) |
 | **端口映射** | `miniupnpd-nftables` | Thomas Bernard | [miniupnp/miniupnp](https://github.com/miniupnp/miniupnp) | Firewall4 原生 UPnP IGD 映射服务 |
@@ -112,7 +112,7 @@
 1. 从 GitHub 仓库的 **[Releases](https://github.com/loong486/immortalwrt-h5000m/releases)** 页面下载最新的 `sysupgrade.bin` 固件包。
 2. 进入路由器后台：**系统 → 备份/升级 → 刷写固件**。
 3. 上传固件包，**勾选“保留配置”**，确认刷写。
-4. > **提示**：固件内置了自动化迁移清理脚本（`99-cleanup-legacy`），首次启动会自动清理旧版 `at-webserver`（`/www/5700`）、`momo`、`openlist`、`frpc`、`haproxy` 等残留文件与过期 feed 源、停用冗余的旧版 `sms_forwarder` 后台、启用 4 核 Packet Steering 与 Wi-Fi 7 `sae-mixed`、为 AdGuard Home 预置 `150MiB` 内存软上限与局域网零限速、禁用硬件加速流控（防止 MT5700M USB CDC NAT 断流），同时**保留您已修改的后台/Wi-Fi 密码**（仅在空密码时补齐默认 `root` / `198198ko`）及 PassWall / MosDNS / AdGuard Home 等核心业务配置。
+4. > **提示**：固件内置了自动化迁移清理脚本（`99-cleanup-legacy`），首次启动会自动清理旧版 `at-webserver`（`/www/5700`）、`momo`、`openlist`、`frpc`、`haproxy` 等残留文件与过期 feed 源、停用冗余的旧版 `sms_forwarder` 后台、启用 4 核 Packet Steering 与 Wi-Fi 7 `sae-mixed`、提升 Dnsmasq 并发转发队列至 `1000`、为 AdGuard Home 预置 `150MiB` 内存软上限 / `30–60s` 乐观缓存 / 局域网零限速并关闭查询日志写盘、禁用硬件加速流控（防止 MT5700M USB CDC NAT 断流），同时在编译期已将 PassWall AnyTLS `min_idle_session` 调优至 `1`，并**保留您已修改的后台/Wi-Fi 密码**（仅在空密码时补齐默认 `root` / `198198ko`）及 PassWall / MosDNS / AdGuard Home 等核心业务配置。
 
 ### 3. 全新安装 (不保留配置)
 首次从官方原厂固件或其他第三方固件切换时，建议取消勾选“保留配置”进行全新刷写，以获得最纯净稳定的运行环境。
@@ -136,9 +136,23 @@
 3. 选择并配置所需推送通道：**PushPlus、WxPusher、PushDeer、企业微信、Bark、钉钉、飞书、IYUU、Telegram、Server酱**，填入对应 Token / Key / Webhook。
 4. 保存并应用后，可在页面直接点击 **测试推送** 验证连通性，或查看与清除历史转发记录（也可通过 SSH 执行 `/usr/bin/smsforward -t` 手动测试）。
 
-### 🚀 PassWall + MosDNS 配置
-1. **MosDNS**：进入 **服务 → MosDNS**，勾选启用并保持“DNS 转发”开启（远程 DNS 指向本地代理端口或加密上游，按需开启非国内 IPv6 `AAAA` 过滤）。
-2. **PassWall**：进入 **服务 → PassWall**，在“节点订阅”中填入订阅链接并更新节点；DNS 分流模式选择通过 `MosDNS`（自定义上游 `127.0.0.1#5335`）或内置 `ChinaDNS-NG`，勾选主开关“保存并应用”即可。
+### 🚀 PassWall + MosDNS + AdGuard Home 实战建议
+1. **MosDNS（`:5335`）**：进入 **服务 → MosDNS**，勾选启用并建议为**国内 DNS**（如 `119.29.29.29` + `223.5.5.5`）与**远程 DNS**（如 `tls://8.8.8.8` + `tls://1.1.1.1`）均配置至少 2 个双活上游，防止单上游抖动造成队列阻塞。
+2. **PassWall**：进入 **服务 → PassWall**，在“节点订阅”填入订阅或自建节点；DNS 分流建议通过 `MosDNS`（自定义上游 `127.0.0.1#5335`）；**UDP 转发端口**建议精简为常用端口（`53,80,443,853,3478,5228,8080,8443`）；固件编译期已预设 AnyTLS `min_idle_session = 1`，避免闲置预连接风暴触发运营商/链路误杀。
+3. **AdGuard Home 护盘与防 iOS IPv6 泄露**（可选）：
+   - 在 `150MiB` 内存软上限下，避免订阅 80 万行以上的超大型威胁情报规则库（易引发高并发下 Go GC 抖动）；保留 `30–60s` 乐观缓存与关闭查询日志写盘（`file_enabled: false`）以保护 Flash 寿命。
+   - 当运营商向局域网下发公网 IPv6 且 PassWall 仅代理 IPv4 时，建议在 AdGuard Home **自定义过滤规则**添加以下规则，彻底封堵 iOS/Safari `HTTPS(Type 65)` `ipv6hint` 与苹果私密中继绕过代理（同时保持国内正常 IPv6 不断）：
+     ```text
+     *$dnstype=HTTPS|SVCB,dnsrewrite=NOERROR;;
+     ||mask.icloud.com^$dnsrewrite=NXDOMAIN;;
+     ||mask-h2.icloud.com^$dnsrewrite=NXDOMAIN;;
+     ||claude.ai^$dnstype=AAAA,dnsrewrite=NOERROR;;
+     ||claude.com^$dnstype=AAAA,dnsrewrite=NOERROR;;
+     ||anthropic.com^$dnstype=AAAA,dnsrewrite=NOERROR;;
+     ||chatgpt.com^$dnstype=AAAA,dnsrewrite=NOERROR;;
+     ||openai.com^$dnstype=AAAA,dnsrewrite=NOERROR;;
+     ||challenges.cloudflare.com^$dnstype=AAAA,dnsrewrite=NOERROR;;
+     ```
 
 ---
 
@@ -155,7 +169,7 @@
 ### 2. 升级与调整 sing-box 核心版本
 如需体验未来最新发布的 sing-box，仅需修改 [`scripts/diy-part2.sh`](scripts/diy-part2.sh) 第 9 行：
 ```bash
-SING_BOX_VERSION="1.14.6"  # 直接修改为您需要的版本号
+SING_BOX_VERSION="1.14.7"  # 直接修改为您需要的版本号
 ```
 提交代码后，GitHub Actions 将会自动以指定版本完成拉取与编译。
 
